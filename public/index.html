@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Atelier 2027 — Live New Year Resolutions</title>
+  <meta name="description" content="Sign in with your name and email to publish your New Year 2027 resolution and witness the community ledger update live." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="ambient-glow" aria-hidden="true"></div>
+  <div class="ambient-grain" aria-hidden="true"></div>
+
+  <!-- Top Header -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand" aria-label="Atelier 2027 home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L14.2 9.8L22 12L14.2 14.2L12 22L9.8 14.2L2 12L9.8 9.8L12 2Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="brand-text">Atelier <span class="brand-year">2027</span></span>
+      </a>
+
+      <div class="header-right">
+        <div class="live-pill" id="livePill" role="status" aria-live="polite" title="Real-time connection status">
+          <span class="live-dot" id="liveDot"></span>
+          <span id="liveStatusText">Connecting</span>
+          <span class="live-sep" aria-hidden="true">·</span>
+          <span id="liveViewersCount">1</span>
+          <span class="live-word">here</span>
+        </div>
+
+        <button class="btn-ghost btn-sm" id="headerSignInBtn" type="button">Sign in</button>
+
+        <div class="user-chip hidden" id="headerUserChip">
+          <span class="avatar avatar-sm" id="headerAvatar" aria-hidden="true"></span>
+          <span class="user-chip-info">
+            <span class="user-chip-name" id="headerUserName"></span>
+            <span class="user-chip-email" id="headerUserEmail"></span>
+          </span>
+          <button class="btn-link" id="signOutBtn" type="button" title="Sign out">Sign out</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="main-content">
+    <!-- Hero Section -->
+    <section class="hero container">
+      <div class="eyebrow">
+        <span class="eyebrow-line"></span>
+        <span>A Live Ledger of Intentions</span>
+        <span class="eyebrow-line"></span>
+      </div>
+
+      <h1 class="hero-title">
+        What will you carry into <em>2027</em>?
+      </h1>
+      <p class="hero-subtitle">
+        Sign in to leave a quiet promise for the year ahead and watch fellow resolutions arrive in real time.
+      </p>
+
+      <!-- Auth Card (shown when signed out) -->
+      <section class="stage-card login-card" id="loginCard" aria-labelledby="loginHeading">
+        <div class="stage-card-head">
+          <div>
+            <p class="card-kicker">Guest Entry</p>
+            <h2 class="card-title" id="loginHeading">Sign in with your name &amp; email</h2>
+          </div>
+          <span class="card-note">Private email · Only your name appears publicly</span>
+        </div>
+
+        <form id="loginForm" class="login-form" novalidate>
+          <div class="form-row">
+            <div class="field">
+              <label for="loginName">Full name</label>
+              <input
+                type="text"
+                id="loginName"
+                name="name"
+                placeholder="Clara Vance"
+                autocomplete="name"
+                minlength="2"
+                maxlength="60"
+                required
+              />
+            </div>
+
+            <div class="field">
+              <label for="loginEmail">Email address</label>
+              <input
+                type="email"
+                id="loginEmail"
+                name="email"
+                placeholder="clara@example.com"
+                autocomplete="email"
+                maxlength="254"
+                required
+              />
+            </div>
+          </div>
+
+          <p class="form-error hidden" id="loginError" role="alert"></p>
+
+          <div class="form-actions">
+            <a href="#ledger" class="subtle-anchor">Browse the live ledger ↓</a>
+            <button type="submit" class="btn-primary" id="loginSubmitBtn">
+              <span>Enter the Ledger</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M5 12H19M19 12L13 6M19 12L13 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Composer Card (shown when signed in) -->
+      <section class="stage-card composer-card hidden" id="composerCard" aria-labelledby="composerHeading">
+        <div class="stage-card-head">
+          <div class="composer-identity">
+            <span class="avatar" id="composerAvatar" aria-hidden="true"></span>
+            <div>
+              <p class="card-kicker">Welcome back, <span id="composerFirstName"></span></p>
+              <h2 class="card-title" id="composerHeading">Inscribe your 2027 resolution</h2>
+            </div>
+          </div>
+          <span class="card-note" id="composerEmailNote"></span>
+        </div>
+
+        <form id="composerForm" class="composer-form" novalidate>
+          <div class="category-picker" role="radiogroup" aria-label="Resolution theme">
+            <span class="picker-label">Theme</span>
+            <div class="category-pills" id="composerCategories">
+              <button type="button" class="pill active" data-category="Growth" role="radio" aria-checked="true">Growth</button>
+              <button type="button" class="pill" data-category="Health" role="radio" aria-checked="false">Health</button>
+              <button type="button" class="pill" data-category="Career" role="radio" aria-checked="false">Career</button>
+              <button type="button" class="pill" data-category="Creativity" role="radio" aria-checked="false">Creativity</button>
+              <button type="button" class="pill" data-category="Travel" role="radio" aria-checked="false">Travel</button>
+              <button type="button" class="pill" data-category="Finance" role="radio" aria-checked="false">Finance</button>
+              <button type="button" class="pill" data-category="Kindness" role="radio" aria-checked="false">Kindness</button>
+            </div>
+          </div>
+
+          <div class="field textarea-field">
+            <label for="resolutionInput" class="sr-only">Your resolution for 2027</label>
+            <textarea
+              id="resolutionInput"
+              name="text"
+              rows="3"
+              maxlength="360"
+              placeholder="In 2027, I promise myself to…"
+              required
+            ></textarea>
+          </div>
+
+          <p class="form-error hidden" id="composerError" role="alert"></p>
+
+          <div class="composer-footer">
+            <div class="char-meta">
+              <span id="charCount">0</span><span class="char-limit"> / 360</span>
+              <span class="char-hint">· Shared live with everyone here</span>
+            </div>
+
+            <button type="submit" class="btn-primary" id="publishBtn">
+              <span>Publish Resolution</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 3L14 9L20 11L14 13L12 19L10 13L4 11L10 9L12 3Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+        </form>
+      </section>
+    </section>
+
+    <!-- Live Feed Section -->
+    <section id="ledger" class="ledger-section container" aria-labelledby="ledgerTitle">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">Community Feed · Live</p>
+          <h2 class="section-title" id="ledgerTitle">Shared Resolutions</h2>
+        </div>
+
+        <div class="ledger-controls">
+          <div class="search-wrap">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M20 20L16.5 16.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+            <input type="search" id="searchInput" placeholder="Search resolutions or names…" aria-label="Search resolutions" />
+          </div>
+
+          <div class="sort-wrap">
+            <label for="sortSelect" class="sr-only">Sort resolutions</label>
+            <select id="sortSelect">
+              <option value="newest">Newest first</option>
+              <option value="cheers">Most applauded</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="filter-bar" id="filterBar" role="tablist" aria-label="Filter resolutions">
+        <button type="button" class="filter-chip active" data-filter="all" role="tab" aria-selected="true">All</button>
+        <button type="button" class="filter-chip hidden" data-filter="mine" id="filterMineBtn" role="tab" aria-selected="false">My Posts</button>
+        <button type="button" class="filter-chip" data-filter="Growth" role="tab" aria-selected="false">Growth</button>
+        <button type="button" class="filter-chip" data-filter="Health" role="tab" aria-selected="false">Health</button>
+        <button type="button" class="filter-chip" data-filter="Career" role="tab" aria-selected="false">Career</button>
+        <button type="button" class="filter-chip" data-filter="Creativity" role="tab" aria-selected="false">Creativity</button>
+        <button type="button" class="filter-chip" data-filter="Travel" role="tab" aria-selected="false">Travel</button>
+        <button type="button" class="filter-chip" data-filter="Finance" role="tab" aria-selected="false">Finance</button>
+        <button type="button" class="filter-chip" data-filter="Kindness" role="tab" aria-selected="false">Kindness</button>
+      </div>
+
+      <div class="resolutions-grid" id="resolutionsGrid" aria-live="polite"></div>
+
+      <div class="empty-state hidden" id="emptyState">
+        <p class="empty-symbol" aria-hidden="true">✦</p>
+        <h3 id="emptyTitle">No resolutions match your filter</h3>
+        <p id="emptySubtitle">Try clearing your search or share the first resolution under this theme.</p>
+        <button type="button" class="btn-ghost" id="clearFiltersBtn">Reset filters</button>
+      </div>
+    </section>
+
+    <!-- Editorial Footer with Post Counts -->
+    <footer class="site-footer container">
+      <div class="footer-rule" aria-hidden="true"></div>
+
+      <div class="footer-stats-grid" aria-label="Community resolution statistics">
+        <div class="footer-stat">
+          <span class="footer-stat-value" id="footerTotalPosts">0</span>
+          <span class="footer-stat-label">Total Resolutions Posted</span>
+        </div>
+
+        <div class="footer-stat footer-stat-accent">
+          <span class="footer-stat-value" id="footerYourPosts">0</span>
+          <span class="footer-stat-label" id="footerYourPostsLabel">Your Posts</span>
+        </div>
+
+        <div class="footer-stat">
+          <span class="footer-stat-value" id="footerAuthors">0</span>
+          <span class="footer-stat-label">Contributors</span>
+        </div>
+
+        <div class="footer-stat">
+          <span class="footer-stat-value" id="footerCheers">0</span>
+          <span class="footer-stat-label">Applause Shared</span>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <p>Atelier 2027 — Crafted for quiet clarity &amp; shared ambition.</p>
+        <p class="footer-live-note">Counts update live as new resolutions arrive.</p>
+      </div>
+    </footer>
+  </main>
+
+  <!-- Sticky Bottom Counter Dock -->
+  <aside class="counter-dock" aria-label="Live post count summary">
+    <div class="dock-inner">
+      <div class="dock-item">
+        <span class="dock-dot" aria-hidden="true"></span>
+        <span class="dock-label">Total Posts</span>
+        <strong class="dock-value" id="dockTotalPosts">0</strong>
+      </div>
+
+      <span class="dock-divider" aria-hidden="true"></span>
+
+      <div class="dock-item dock-item-highlight">
+        <span class="dock-label">Your Posts</span>
+        <strong class="dock-value" id="dockYourPosts">—</strong>
+      </div>
+
+      <span class="dock-divider dock-desktop-only" aria-hidden="true"></span>
+
+      <div class="dock-item dock-desktop-only">
+        <span class="dock-label">Authors</span>
+        <strong class="dock-value" id="dockAuthors">0</strong>
+      </div>
+
+      <button type="button" class="dock-cta" id="dockActionBtn">Sign in to post</button>
+    </div>
+  </aside>
+
+  <!-- Edit Resolution Modal -->
+  <div class="modal-backdrop hidden" id="editModal" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <h3 id="editModalTitle">Refine your resolution</h3>
+        <button type="button" class="icon-btn" id="editModalClose" aria-label="Close">×</button>
+      </div>
+
+      <form id="editForm">
+        <div class="category-pills" id="editCategories">
+          <button type="button" class="pill" data-category="Growth">Growth</button>
+          <button type="button" class="pill" data-category="Health">Health</button>
+          <button type="button" class="pill" data-category="Career">Career</button>
+          <button type="button" class="pill" data-category="Creativity">Creativity</button>
+          <button type="button" class="pill" data-category="Travel">Travel</button>
+          <button type="button" class="pill" data-category="Finance">Finance</button>
+          <button type="button" class="pill" data-category="Kindness">Kindness</button>
+        </div>
+
+        <div class="field textarea-field">
+          <label for="editTextarea" class="sr-only">Updated resolution</label>
+          <textarea id="editTextarea" rows="4" maxlength="360" required></textarea>
+        </div>
+
+        <p class="form-error hidden" id="editError" role="alert"></p>
+
+        <div class="modal-actions">
+          <span class="char-meta"><span id="editCharCount">0</span><span class="char-limit"> / 360</span></span>
+          <div class="modal-btn-group">
+            <button type="button" class="btn-ghost" id="editCancelBtn">Cancel</button>
+            <button type="submit" class="btn-primary" id="editSaveBtn">Save changes</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Delete Confirmation Modal -->
+  <div class="modal-backdrop hidden" id="deleteModal" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
+    <div class="modal-panel modal-panel-sm">
+      <div class="modal-head">
+        <h3 id="deleteModalTitle">Remove this resolution?</h3>
+        <button type="button" class="icon-btn" id="deleteModalClose" aria-label="Close">×</button>
+      </div>
+      <p class="modal-copy">This entry will be removed from the live community ledger and counters immediately.</p>
+      <div class="modal-btn-group modal-actions-right">
+        <button type="button" class="btn-ghost" id="deleteCancelBtn">Keep it</button>
+        <button type="button" class="btn-danger" id="deleteConfirmBtn">Remove</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.min.js" defer></script>
+  <script src="./config.js" defer></script>
+  <script src="./app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+# Dependencies & build caches
+node_modules/
+.netlify/
+
+# Local runtime data (never commit secrets or user sessions)
+data/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
