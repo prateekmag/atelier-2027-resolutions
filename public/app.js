@@ -35,8 +35,9 @@
     user: null,
     rawResolutions: [],
     cheersByResolution: new Map(), // resolutionId -> Set<userKey>
+    commentsByResolution: new Map(), // resolutionId -> Array<commentRow>
     resolutions: [],
-    stats: { totalPosts: 0, uniqueAuthors: 0, totalCheers: 0, yourPosts: 0, viewers: 1 },
+    stats: { totalPosts: 0, uniqueAuthors: 0, totalCheers: 0, totalComments: 0, yourPosts: 0, viewers: 1 },
     filter: 'all',
     search: '',
     sort: 'newest',
@@ -44,10 +45,11 @@
     editCategory: 'Growth',
     editingId: null,
     deletingId: null,
+    activeCommentsResolutionId: null,
     freshIds: new Set(),
+    freshCommentIds: new Set(),
     realtimeChannel: null,
     presenceKey: `visitor-${Math.random().toString(36).slice(2, 10)}`,
-    pollTimer: null,
   };
 
   // Element references
@@ -95,6 +97,7 @@
     footerYourPostsLabel: document.getElementById('footerYourPostsLabel'),
     footerAuthors: document.getElementById('footerAuthors'),
     footerCheers: document.getElementById('footerCheers'),
+    footerComments: document.getElementById('footerComments'),
 
     dockTotalPosts: document.getElementById('dockTotalPosts'),
     dockYourPosts: document.getElementById('dockYourPosts'),
@@ -115,6 +118,21 @@
     deleteModalClose: document.getElementById('deleteModalClose'),
     deleteCancelBtn: document.getElementById('deleteCancelBtn'),
     deleteConfirmBtn: document.getElementById('deleteConfirmBtn'),
+
+    commentsModal: document.getElementById('commentsModal'),
+    commentsModalKicker: document.getElementById('commentsModalKicker'),
+    commentsModalTitle: document.getElementById('commentsModalTitle'),
+    commentsModalClose: document.getElementById('commentsModalClose'),
+    commentsResolutionPreview: document.getElementById('commentsResolutionPreview'),
+    commentsList: document.getElementById('commentsList'),
+    commentsEmpty: document.getElementById('commentsEmpty'),
+    commentForm: document.getElementById('commentForm'),
+    commentInput: document.getElementById('commentInput'),
+    commentError: document.getElementById('commentError'),
+    commentCharCount: document.getElementById('commentCharCount'),
+    commentSubmitBtn: document.getElementById('commentSubmitBtn'),
+    commentsSignInPrompt: document.getElementById('commentsSignInPrompt'),
+    commentsSignInBtn: document.getElementById('commentsSignInBtn'),
 
     toastStack: document.getElementById('toastStack'),
   };
@@ -196,6 +214,7 @@
 
   function mapRowToResolution(row) {
     const cheerSet = state.cheersByResolution.get(row.id) || new Set();
+    const comments = state.commentsByResolution.get(row.id) || [];
     const myKey = state.user ? state.user.authorKey : '';
     return {
       id: row.id,
@@ -208,6 +227,7 @@
       createdAt: row.created_at,
       updatedAt: row.updated_at || row.created_at,
       cheers: cheerSet.size,
+      commentCount: comments.length,
       isOwn: Boolean(myKey && row.author_key === myKey),
       hasCheered: Boolean(myKey && cheerSet.has(myKey)),
     };
@@ -220,10 +240,12 @@
 
     const uniqueAuthors = new Set();
     let totalCheers = 0;
+    let totalComments = 0;
     let yourPosts = 0;
     for (const item of state.resolutions) {
       uniqueAuthors.add(item.authorKey);
       totalCheers += item.cheers;
+      totalComments += item.commentCount;
       if (item.isOwn) yourPosts += 1;
     }
 
@@ -232,6 +254,7 @@
       totalPosts: state.resolutions.length,
       uniqueAuthors: uniqueAuthors.size,
       totalCheers,
+      totalComments,
       yourPosts,
     };
   }
@@ -240,6 +263,31 @@
     state.freshIds.add(id);
     setTimeout(() => state.freshIds.delete(id), 1800);
   }
+
+  function markFreshComment(id) {
+    state.freshCommentIds.add(id);
+    setTimeout(() => state.freshCommentIds.delete(id), 1800);
+  }
+
+  function createSvgIcon(pathD, size = 14) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', pathD);
+    path.setAttribute('stroke', 'currentColor');
+    path.setAttribute('stroke-width', '1.7');
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(path);
+    return svg;
+  }
+
+  const HEART_PATH = 'M12 20.5s-7-4.5-9.2-8.7C1.2 8.7 3.1 5 6.8 5c2.1 0 3.7 1.1 5.2 2.8C13.5 6.1 15.1 5 17.2 5c3.7 0 5.6 3.7 4 6.8C19 16 12 20.5 12 20.5z';
+  const COMMENT_PATH = 'M21 12a8 8 0 0 1-8 8H5l-2 2v-6a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z';
 
   // ---------------------------------------------------------------------------
   // UI helpers
@@ -357,6 +405,7 @@
     updateStatNumber(el.footerTotalPosts, state.stats.totalPosts);
     updateStatNumber(el.footerAuthors, state.stats.uniqueAuthors);
     updateStatNumber(el.footerCheers, state.stats.totalCheers);
+    updateStatNumber(el.footerComments, state.stats.totalComments);
     updateStatNumber(el.dockTotalPosts, state.stats.totalPosts);
     updateStatNumber(el.dockAuthors, state.stats.uniqueAuthors);
 
@@ -470,22 +519,44 @@
     const bottom = document.createElement('div');
     bottom.className = 'card-bottom';
 
+    const engagement = document.createElement('div');
+    engagement.className = 'engagement-actions';
+
     const cheerBtn = document.createElement('button');
     cheerBtn.type = 'button';
     cheerBtn.className = `cheer-btn${item.hasCheered ? ' is-cheered' : ''}`;
     cheerBtn.setAttribute('aria-pressed', String(Boolean(item.hasCheered)));
-    cheerBtn.title = state.user ? 'Applaud this resolution' : 'Sign in to applaud';
 
-    const sparkIcon = document.createElement('span');
-    sparkIcon.textContent = item.hasCheered ? '✦' : '✧';
-    sparkIcon.setAttribute('aria-hidden', 'true');
+    if (item.isOwn) {
+      cheerBtn.disabled = true;
+      cheerBtn.title = 'Likes received from other users';
+      cheerBtn.append(createSvgIcon(HEART_PATH, 14));
+      const ownLikeLabel = document.createElement('span');
+      ownLikeLabel.textContent = item.cheers === 1 ? '1 Like' : `${item.cheers} Likes`;
+      cheerBtn.append(ownLikeLabel);
+    } else {
+      cheerBtn.title = state.user ? (item.hasCheered ? 'Unlike this resolution' : 'Like this resolution') : 'Sign in to like';
+      cheerBtn.append(createSvgIcon(HEART_PATH, 14));
+      const cheerLabel = document.createElement('span');
+      cheerLabel.textContent = item.cheers > 0 ? `${item.cheers}` : 'Like';
+      cheerBtn.append(cheerLabel);
+      cheerBtn.addEventListener('click', () => handleCheer(item.id));
+    }
 
-    const cheerLabel = document.createElement('span');
-    cheerLabel.textContent = item.cheers === 1 ? '1 Applause' : `${item.cheers} Applause`;
+    const commentBtn = document.createElement('button');
+    commentBtn.type = 'button';
+    commentBtn.className = `comment-btn${item.commentCount > 0 ? ' has-comments' : ''}`;
+    commentBtn.title = 'View all comments';
+    commentBtn.append(createSvgIcon(COMMENT_PATH, 14));
+    const commentLabel = document.createElement('span');
+    if (item.commentCount === 0) commentLabel.textContent = 'Comment';
+    else if (item.commentCount === 1) commentLabel.textContent = '1 Comment';
+    else commentLabel.textContent = `${item.commentCount} Comments`;
+    commentBtn.append(commentLabel);
+    commentBtn.addEventListener('click', () => openCommentsModal(item.id));
 
-    cheerBtn.append(sparkIcon, cheerLabel);
-    cheerBtn.addEventListener('click', () => handleCheer(item.id));
-    bottom.appendChild(cheerBtn);
+    engagement.append(cheerBtn, commentBtn);
+    bottom.appendChild(engagement);
 
     if (item.isOwn) {
       const ownerActions = document.createElement('div');
@@ -539,6 +610,129 @@
     recomputeViewModel();
     renderResolutions();
     renderStats();
+    if (state.activeCommentsResolutionId) {
+      renderCommentsModalContent();
+    }
+  }
+
+  function renderCommentsModalContent() {
+    const resId = state.activeCommentsResolutionId;
+    if (!resId) return;
+    const item = state.resolutions.find((r) => r.id === resId);
+    if (!item) {
+      closeCommentsModal();
+      return;
+    }
+
+    const comments = [...(state.commentsByResolution.get(resId) || [])].sort(
+      (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)
+    );
+
+    el.commentsModalKicker.textContent = item.isOwn ? 'Your Resolution' : `${firstName(item.authorName)}'s Resolution`;
+    el.commentsModalTitle.textContent =
+      comments.length === 1 ? '1 Comment' : `${comments.length} Comments`;
+
+    // Preview card inside modal
+    el.commentsResolutionPreview.replaceChildren();
+    const row = document.createElement('div');
+    row.className = 'preview-author-row';
+
+    const left = document.createElement('div');
+    left.className = 'preview-author-left';
+
+    const av = document.createElement('span');
+    av.className = 'avatar avatar-sm';
+    av.textContent = item.authorInitials;
+    av.style.background = item.authorTone;
+    av.setAttribute('aria-hidden', 'true');
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'preview-author-name';
+    nameEl.textContent = item.authorName;
+    left.append(av, nameEl);
+
+    const catTag = document.createElement('span');
+    catTag.className = 'category-tag';
+    catTag.textContent = item.category;
+
+    row.append(left, catTag);
+
+    const quoteEl = document.createElement('p');
+    quoteEl.className = 'preview-quote';
+    quoteEl.textContent = `“${item.text}”`;
+
+    el.commentsResolutionPreview.append(row, quoteEl);
+
+    // Comment list
+    el.commentsList.replaceChildren();
+    if (comments.length === 0) {
+      el.commentsEmpty.classList.remove('hidden');
+    } else {
+      el.commentsEmpty.classList.add('hidden');
+      const frag = document.createDocumentFragment();
+      const myKey = state.user ? state.user.authorKey : '';
+
+      for (const c of comments) {
+        const entry = document.createElement('div');
+        entry.className = `comment-item${state.freshCommentIds.has(c.id) ? ' is-fresh' : ''}`;
+
+        const head = document.createElement('div');
+        head.className = 'comment-item-head';
+
+        const authorWrap = document.createElement('div');
+        authorWrap.className = 'comment-author-wrap';
+
+        const cAv = document.createElement('span');
+        cAv.className = 'avatar avatar-sm';
+        cAv.textContent = c.author_initials || getInitials(c.author_name);
+        cAv.style.background = c.author_tone || getAvatarToneFromKey(c.author_key);
+        cAv.setAttribute('aria-hidden', 'true');
+
+        const cName = document.createElement('span');
+        cName.className = 'comment-author-name';
+        cName.textContent = c.author_name;
+        authorWrap.append(cAv, cName);
+
+        const isMine = Boolean(myKey && c.author_key === myKey);
+        if (isMine) {
+          const badge = document.createElement('span');
+          badge.className = 'you-badge';
+          badge.textContent = 'You';
+          authorWrap.appendChild(badge);
+        }
+
+        const cTime = document.createElement('span');
+        cTime.className = 'comment-time';
+        cTime.dataset.iso = c.created_at;
+        cTime.textContent = formatRelativeTime(c.created_at);
+        authorWrap.appendChild(cTime);
+
+        head.appendChild(authorWrap);
+
+        if (isMine) {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'card-action-btn delete';
+          delBtn.textContent = 'Delete';
+          delBtn.addEventListener('click', () => handleDeleteComment(c.id, resId));
+          head.appendChild(delBtn);
+        }
+
+        const body = document.createElement('p');
+        body.className = 'comment-body';
+        body.textContent = c.text;
+
+        entry.append(head, body);
+        frag.appendChild(entry);
+      }
+
+      el.commentsList.appendChild(frag);
+    }
+
+    // Auth toggle for comment box
+    const signedIn = Boolean(state.user);
+    el.commentForm.classList.toggle('hidden', !signedIn);
+    el.commentsSignInPrompt.classList.toggle('hidden', signedIn);
   }
 
   // ---------------------------------------------------------------------------
@@ -546,7 +740,7 @@
   // ---------------------------------------------------------------------------
 
   async function fetchInitialData() {
-    const [resResult, cheersResult] = await Promise.all([
+    const [resResult, cheersResult, commentsResult] = await Promise.all([
       supabaseClient
         .from('resolutions')
         .select('id, author_name, author_key, author_initials, author_tone, category, text, created_at, updated_at')
@@ -554,12 +748,18 @@
       supabaseClient
         .from('resolution_cheers')
         .select('resolution_id, user_key'),
+      supabaseClient
+        .from('resolution_comments')
+        .select('id, resolution_id, author_name, author_key, author_initials, author_tone, text, created_at')
+        .order('created_at', { ascending: true }),
     ]);
 
     if (resResult.error) throw resResult.error;
     if (cheersResult.error) throw cheersResult.error;
+    if (commentsResult.error) throw commentsResult.error;
 
     state.rawResolutions = resResult.data || [];
+
     const cheerMap = new Map();
     for (const row of cheersResult.data || []) {
       if (!cheerMap.has(row.resolution_id)) {
@@ -568,6 +768,16 @@
       cheerMap.get(row.resolution_id).add(row.user_key);
     }
     state.cheersByResolution = cheerMap;
+
+    const commentsMap = new Map();
+    for (const row of commentsResult.data || []) {
+      if (!commentsMap.has(row.resolution_id)) {
+        commentsMap.set(row.resolution_id, []);
+      }
+      commentsMap.get(row.resolution_id).push(row);
+    }
+    state.commentsByResolution = commentsMap;
+
     renderAll();
   }
 
@@ -619,7 +829,48 @@
             if (oldId) {
               state.rawResolutions = state.rawResolutions.filter((r) => r.id !== oldId);
               state.cheersByResolution.delete(oldId);
+              state.commentsByResolution.delete(oldId);
               renderAll();
+            }
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'resolution_comments' },
+        (payload) => {
+          if (payload.eventType === 'INSERT') {
+            const row = payload.new;
+            const list = state.commentsByResolution.get(row.resolution_id) || [];
+            if (!list.some((c) => c.id === row.id)) {
+              list.push(row);
+              state.commentsByResolution.set(row.resolution_id, list);
+              markFreshComment(row.id);
+              renderAll();
+              if (!state.user || row.author_key !== state.user.authorKey) {
+                const targetRes = state.resolutions.find((r) => r.id === row.resolution_id);
+                const label = targetRes
+                  ? `${row.author_name} commented on ${firstName(targetRes.authorName)}'s resolution`
+                  : `${row.author_name} posted a comment`;
+                showToast(label);
+              }
+              if (state.activeCommentsResolutionId === row.resolution_id) {
+                el.commentsList.scrollTop = el.commentsList.scrollHeight;
+              }
+            }
+          } else if (payload.eventType === 'DELETE') {
+            const oldId = payload.old && payload.old.id;
+            if (oldId) {
+              for (const [resId, list] of state.commentsByResolution.entries()) {
+                const next = list.filter((c) => c.id !== oldId);
+                if (next.length !== list.length) {
+                  state.commentsByResolution.set(resId, next);
+                  break;
+                }
+              }
+              renderAll();
+            } else {
+              fetchInitialData().catch(() => {});
             }
           }
         }
@@ -783,7 +1034,12 @@
   async function handleCheer(resolutionId) {
     if (!state.user) {
       scrollToStage();
-      showToast('Sign in with your name & email to applaud.');
+      showToast('Sign in with your name & email to like resolutions.');
+      return;
+    }
+
+    const target = state.resolutions.find((r) => r.id === resolutionId);
+    if (target && target.isOwn) {
       return;
     }
 
@@ -794,7 +1050,6 @@
     const cheerSet = state.cheersByResolution.get(resolutionId);
     const alreadyCheered = cheerSet.has(userKey);
 
-    // Optimistic update for snappy feel
     if (alreadyCheered) cheerSet.delete(userKey);
     else cheerSet.add(userKey);
     renderAll();
@@ -814,11 +1069,100 @@
         if (error && error.code !== '23505') throw error;
       }
     } catch (err) {
-      // Revert on failure
       if (alreadyCheered) cheerSet.add(userKey);
       else cheerSet.delete(userKey);
       renderAll();
-      showToast(err.message || 'Could not update applause.');
+      showToast(err.message || 'Could not update like.');
+    }
+  }
+
+  function openCommentsModal(resolutionId) {
+    state.activeCommentsResolutionId = resolutionId;
+    hideError(el.commentError);
+    el.commentInput.value = '';
+    el.commentCharCount.textContent = '0';
+    renderCommentsModalContent();
+    el.commentsModal.classList.remove('hidden');
+    if (state.user) {
+      setTimeout(() => el.commentInput.focus(), 80);
+    }
+  }
+
+  function closeCommentsModal() {
+    state.activeCommentsResolutionId = null;
+    el.commentsModal.classList.add('hidden');
+  }
+
+  async function handleCommentSubmit(event) {
+    event.preventDefault();
+    hideError(el.commentError);
+    if (!state.user || !state.activeCommentsResolutionId) return;
+
+    const text = el.commentInput.value.replace(/\s+/g, ' ').trim();
+    if (!text) {
+      showError(el.commentError, 'Write a short comment first.');
+      el.commentInput.focus();
+      return;
+    }
+    if (text.length > 280) {
+      showError(el.commentError, 'Keep your comment within 280 characters.');
+      return;
+    }
+
+    el.commentSubmitBtn.disabled = true;
+    try {
+      const { data, error } = await supabaseClient
+        .from('resolution_comments')
+        .insert({
+          resolution_id: state.activeCommentsResolutionId,
+          author_name: state.user.name,
+          author_key: state.user.authorKey,
+          author_initials: state.user.initials,
+          author_tone: state.user.tone,
+          text,
+        })
+        .select('id, resolution_id, author_name, author_key, author_initials, author_tone, text, created_at')
+        .single();
+
+      if (error) throw error;
+
+      const list = state.commentsByResolution.get(data.resolution_id) || [];
+      if (!list.some((c) => c.id === data.id)) {
+        list.push(data);
+        state.commentsByResolution.set(data.resolution_id, list);
+      }
+      markFreshComment(data.id);
+      el.commentInput.value = '';
+      el.commentCharCount.textContent = '0';
+      renderAll();
+      el.commentsList.scrollTop = el.commentsList.scrollHeight;
+      showToast('Comment posted live.');
+    } catch (err) {
+      showError(el.commentError, err.message || 'Could not post comment.');
+    } finally {
+      el.commentSubmitBtn.disabled = false;
+    }
+  }
+
+  async function handleDeleteComment(commentId, resolutionId) {
+    if (!state.user) return;
+    try {
+      const { error } = await supabaseClient
+        .from('resolution_comments')
+        .delete()
+        .eq('id', commentId)
+        .eq('author_key', state.user.authorKey);
+      if (error) throw error;
+
+      const list = state.commentsByResolution.get(resolutionId) || [];
+      state.commentsByResolution.set(
+        resolutionId,
+        list.filter((c) => c.id !== commentId)
+      );
+      renderAll();
+      showToast('Comment removed.');
+    } catch (err) {
+      showToast(err.message || 'Could not remove comment.');
     }
   }
 
@@ -899,6 +1243,7 @@
 
       state.rawResolutions = state.rawResolutions.filter((r) => r.id !== id);
       state.cheersByResolution.delete(id);
+      state.commentsByResolution.delete(id);
       closeDeleteModal();
       renderAll();
       showToast('Resolution removed.');
@@ -988,10 +1333,24 @@
     if (e.target === el.deleteModal) closeDeleteModal();
   });
 
+  el.commentsModalClose.addEventListener('click', closeCommentsModal);
+  el.commentsModal.addEventListener('click', (e) => {
+    if (e.target === el.commentsModal) closeCommentsModal();
+  });
+  el.commentForm.addEventListener('submit', handleCommentSubmit);
+  el.commentInput.addEventListener('input', () => {
+    el.commentCharCount.textContent = String(el.commentInput.value.length);
+  });
+  el.commentsSignInBtn.addEventListener('click', () => {
+    closeCommentsModal();
+    scrollToStage();
+  });
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (!el.editModal.classList.contains('hidden')) closeEditModal();
       if (!el.deleteModal.classList.contains('hidden')) closeDeleteModal();
+      if (!el.commentsModal.classList.contains('hidden')) closeCommentsModal();
     }
   });
 

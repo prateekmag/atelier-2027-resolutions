@@ -198,7 +198,7 @@
             <label for="sortSelect" class="sr-only">Sort resolutions</label>
             <select id="sortSelect">
               <option value="newest">Newest first</option>
-              <option value="cheers">Most applauded</option>
+              <option value="cheers">Most liked</option>
             </select>
           </div>
         </div>
@@ -248,7 +248,12 @@
 
         <div class="footer-stat">
           <span class="footer-stat-value" id="footerCheers">0</span>
-          <span class="footer-stat-label">Applause Shared</span>
+          <span class="footer-stat-label">Likes Shared</span>
+        </div>
+
+        <div class="footer-stat">
+          <span class="footer-stat-value" id="footerComments">0</span>
+          <span class="footer-stat-label">Comments</span>
         </div>
       </div>
 
@@ -334,6 +339,50 @@
       <div class="modal-btn-group modal-actions-right">
         <button type="button" class="btn-ghost" id="deleteCancelBtn">Keep it</button>
         <button type="button" class="btn-danger" id="deleteConfirmBtn">Remove</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Comments Thread Modal -->
+  <div class="modal-backdrop hidden" id="commentsModal" role="dialog" aria-modal="true" aria-labelledby="commentsModalTitle">
+    <div class="modal-panel modal-panel-comments">
+      <div class="modal-head">
+        <div>
+          <p class="card-kicker" id="commentsModalKicker">Conversation</p>
+          <h3 id="commentsModalTitle">Comments</h3>
+        </div>
+        <button type="button" class="icon-btn" id="commentsModalClose" aria-label="Close comments">×</button>
+      </div>
+
+      <div class="comments-resolution-preview" id="commentsResolutionPreview"></div>
+
+      <div class="comments-list" id="commentsList" aria-live="polite"></div>
+
+      <div class="comments-empty hidden" id="commentsEmpty">
+        <p>No comments yet. Be the first to share an encouraging note.</p>
+      </div>
+
+      <form id="commentForm" class="comment-form hidden" novalidate>
+        <div class="field textarea-field comment-textarea-field">
+          <label for="commentInput" class="sr-only">Write a comment</label>
+          <textarea
+            id="commentInput"
+            rows="2"
+            maxlength="280"
+            placeholder="Share an encouraging note…"
+            required
+          ></textarea>
+        </div>
+        <p class="form-error hidden" id="commentError" role="alert"></p>
+        <div class="comment-form-footer">
+          <span class="char-meta"><span id="commentCharCount">0</span><span class="char-limit"> / 280</span></span>
+          <button type="submit" class="btn-primary btn-sm" id="commentSubmitBtn">Post comment</button>
+        </div>
+      </form>
+
+      <div class="comments-signin-prompt hidden" id="commentsSignInPrompt">
+        <p>Sign in with your name &amp; email to like or join the conversation.</p>
+        <button type="button" class="btn-primary btn-sm" id="commentsSignInBtn">Sign in</button>
       </div>
     </div>
   </div>
