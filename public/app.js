@@ -48,7 +48,10 @@
     activeCommentsResolutionId: null,
     freshIds: new Set(),
     freshCommentIds: new Set(),
+    lastFingerprint: '',
     realtimeChannel: null,
+    pollTimer: null,
+    isSyncing: false,
     presenceKey: `visitor-${Math.random().toString(36).slice(2, 10)}`,
   };
 
@@ -739,46 +742,128 @@
   // Supabase Data & Realtime
   // ---------------------------------------------------------------------------
 
-  async function fetchInitialData() {
-    const [resResult, cheersResult, commentsResult] = await Promise.all([
-      supabaseClient
-        .from('resolutions')
-        .select('id, author_name, author_key, author_initials, author_tone, category, text, created_at, updated_at')
-        .order('created_at', { ascending: false }),
-      supabaseClient
-        .from('resolution_cheers')
-        .select('resolution_id, user_key'),
-      supabaseClient
-        .from('resolution_comments')
-        .select('id, resolution_id, author_name, author_key, author_initials, author_tone, text, created_at')
-        .order('created_at', { ascending: true }),
-    ]);
+  function computeSnapshotFingerprint(rawRes, cheersRows, commentsRows) {
+    const resKey = rawRes
+      .map((r) => `${r.id}:${r.updated_at || r.created_at}`)
+      .sort()
+      .join('|');
+    const cheerKey = cheersRows
+      .map((c) => `${c.resolution_id}:${c.user_key}`)
+      .sort()
+      .join('|');
+    const commentKey = commentsRows
+      .map((c) => c.id)
+      .sort()
+      .join('|');
+    return `${resKey}#${cheerKey}#${commentKey}`;
+  }
 
-    if (resResult.error) throw resResult.error;
-    if (cheersResult.error) throw cheersResult.error;
-    if (commentsResult.error) throw commentsResult.error;
+  async function fetchInitialData({ silent = false } = {}) {
+    if (!supabaseClient || state.isSyncing) return;
+    state.isSyncing = true;
+    try {
+      const [resResult, cheersResult, commentsResult] = await Promise.all([
+        supabaseClient
+          .from('resolutions')
+          .select('id, author_name, author_key, author_initials, author_tone, category, text, created_at, updated_at')
+          .order('created_at', { ascending: false }),
+        supabaseClient
+          .from('resolution_cheers')
+          .select('resolution_id, user_key'),
+        supabaseClient
+          .from('resolution_comments')
+          .select('id, resolution_id, author_name, author_key, author_initials, author_tone, text, created_at')
+          .order('created_at', { ascending: true }),
+      ]);
 
-    state.rawResolutions = resResult.data || [];
+      if (resResult.error) throw resResult.error;
+      if (cheersResult.error) throw cheersResult.error;
+      if (commentsResult.error) throw commentsResult.error;
 
-    const cheerMap = new Map();
-    for (const row of cheersResult.data || []) {
-      if (!cheerMap.has(row.resolution_id)) {
-        cheerMap.set(row.resolution_id, new Set());
+      const nextRes = resResult.data || [];
+      const nextCheers = cheersResult.data || [];
+      const nextComments = commentsResult.data || [];
+      const nextFingerprint = computeSnapshotFingerprint(nextRes, nextCheers, nextComments);
+
+      if (silent && nextFingerprint === state.lastFingerprint) {
+        return;
       }
-      cheerMap.get(row.resolution_id).add(row.user_key);
-    }
-    state.cheersByResolution = cheerMap;
 
-    const commentsMap = new Map();
-    for (const row of commentsResult.data || []) {
-      if (!commentsMap.has(row.resolution_id)) {
-        commentsMap.set(row.resolution_id, []);
+      // Detect newly added resolutions/comments from other browsers during silent sync
+      const prevResIds = new Set(state.rawResolutions.map((r) => r.id));
+      const prevCommentIds = new Set();
+      for (const list of state.commentsByResolution.values()) {
+        for (const c of list) prevCommentIds.add(c.id);
       }
-      commentsMap.get(row.resolution_id).push(row);
-    }
-    state.commentsByResolution = commentsMap;
 
-    renderAll();
+      state.rawResolutions = nextRes;
+
+      const cheerMap = new Map();
+      for (const row of nextCheers) {
+        if (!cheerMap.has(row.resolution_id)) {
+          cheerMap.set(row.resolution_id, new Set());
+        }
+        cheerMap.get(row.resolution_id).add(row.user_key);
+      }
+      state.cheersByResolution = cheerMap;
+
+      const commentsMap = new Map();
+      for (const row of nextComments) {
+        if (!commentsMap.has(row.resolution_id)) {
+          commentsMap.set(row.resolution_id, []);
+        }
+        commentsMap.get(row.resolution_id).push(row);
+      }
+      state.commentsByResolution = commentsMap;
+
+      if (silent && state.lastFingerprint) {
+        for (const row of nextRes) {
+          if (!prevResIds.has(row.id)) {
+            markFresh(row.id);
+            if (!state.user || row.author_key !== state.user.authorKey) {
+              showToast(`${row.author_name} just shared a resolution`);
+            }
+          }
+        }
+        for (const row of nextComments) {
+          if (!prevCommentIds.has(row.id)) {
+            markFreshComment(row.id);
+            if (!state.user || row.author_key !== state.user.authorKey) {
+              const targetRes = nextRes.find((r) => r.id === row.resolution_id);
+              const label = targetRes
+                ? `${row.author_name} commented on ${firstName(targetRes.author_name)}'s resolution`
+                : `${row.author_name} posted a comment`;
+              showToast(label);
+            }
+          }
+        }
+      }
+
+      state.lastFingerprint = nextFingerprint;
+      renderAll();
+    } finally {
+      state.isSyncing = false;
+    }
+  }
+
+  function broadcastSyncNudge(kind = 'refresh') {
+    if (!state.realtimeChannel) return;
+    state.realtimeChannel
+      .send({
+        type: 'broadcast',
+        event: 'sync',
+        payload: { kind, ts: Date.now() },
+      })
+      .catch(() => {});
+  }
+
+  function startBackgroundSync() {
+    if (state.pollTimer) clearInterval(state.pollTimer);
+    state.pollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible' && supabaseClient) {
+        fetchInitialData({ silent: true }).catch(() => {});
+      }
+    }, 4000);
   }
 
   function connectRealtime() {
@@ -793,10 +878,16 @@
     }
 
     const channel = supabaseClient.channel('atelier-2027-live', {
-      config: { presence: { key: state.presenceKey } },
+      config: {
+        presence: { key: state.presenceKey },
+        broadcast: { self: false },
+      },
     });
 
     channel
+      .on('broadcast', { event: 'sync' }, () => {
+        fetchInitialData({ silent: true }).catch(() => {});
+      })
       .on('presence', { event: 'sync' }, () => {
         const presenceState = channel.presenceState();
         state.stats.viewers = Math.max(1, Object.keys(presenceState).length);
@@ -927,8 +1018,10 @@
     try {
       await fetchInitialData();
       connectRealtime();
+      startBackgroundSync();
     } catch (err) {
       setLiveState('offline');
+      startBackgroundSync();
       showToast(err.message || 'Could not load resolutions.');
     }
   }
@@ -1022,7 +1115,9 @@
       markFresh(data.id);
       el.resolutionInput.value = '';
       el.charCount.textContent = '0';
+      state.lastFingerprint = '';
       renderAll();
+      broadcastSyncNudge('resolution:created');
       showToast('Your 2027 resolution is now live.');
     } catch (err) {
       showError(el.composerError, err.message || 'Could not publish right now.');
@@ -1068,6 +1163,8 @@
           .insert({ resolution_id: resolutionId, user_key: userKey });
         if (error && error.code !== '23505') throw error;
       }
+      state.lastFingerprint = '';
+      broadcastSyncNudge('cheer:updated');
     } catch (err) {
       if (alreadyCheered) cheerSet.add(userKey);
       else cheerSet.delete(userKey);
@@ -1134,7 +1231,9 @@
       markFreshComment(data.id);
       el.commentInput.value = '';
       el.commentCharCount.textContent = '0';
+      state.lastFingerprint = '';
       renderAll();
+      broadcastSyncNudge('comment:created');
       el.commentsList.scrollTop = el.commentsList.scrollHeight;
       showToast('Comment posted live.');
     } catch (err) {
@@ -1159,7 +1258,9 @@
         resolutionId,
         list.filter((c) => c.id !== commentId)
       );
+      state.lastFingerprint = '';
       renderAll();
+      broadcastSyncNudge('comment:deleted');
       showToast('Comment removed.');
     } catch (err) {
       showToast(err.message || 'Could not remove comment.');
@@ -1209,7 +1310,9 @@
       if (idx !== -1) state.rawResolutions[idx] = data;
       markFresh(data.id);
       closeEditModal();
+      state.lastFingerprint = '';
       renderAll();
+      broadcastSyncNudge('resolution:updated');
       showToast('Resolution updated live.');
     } catch (err) {
       showError(el.editError, err.message || 'Could not update resolution.');
@@ -1245,7 +1348,9 @@
       state.cheersByResolution.delete(id);
       state.commentsByResolution.delete(id);
       closeDeleteModal();
+      state.lastFingerprint = '';
       renderAll();
+      broadcastSyncNudge('resolution:deleted');
       showToast('Resolution removed.');
     } catch (err) {
       showToast(err.message || 'Could not remove resolution.');
